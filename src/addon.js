@@ -96,7 +96,7 @@ async function makeStream(client, row, target, allowHttp, viaTorbox) {
     const description = row.name + '\n' + label(row);
     return { stream: {
       name: quality ? 'FileList\n' + quality : 'FileList',
-      description, title: description, infoHash, fileIdx: file.index,
+      description, infoHash, fileIdx: file.index,
       sources: ['tracker:' + tracker.href],
       behaviorHints: { filename: file.name, videoSize: file.length }
     } };
@@ -115,7 +115,7 @@ function torboxStream({ row, file }, cached, base) {
   const description = (cached ? '⚡ Cached on TorBox\n' : '☁ Will download on TorBox\n') + row.name + '\n' + label(row);
   return {
     name: 'TorBox' + (cached ? ' ⚡' : '') + (quality ? '\n' + quality : ''),
-    description, title: description,
+    description,
     url: base + '/play/' + row.id + '/' + file.index + '/' + encodeURIComponent(file.name),
     behaviorHints: { filename: file.name, videoSize: file.length, notWebReady: !/\.mp4$/i.test(file.name) }
   };
