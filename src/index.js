@@ -1,5 +1,6 @@
 import 'dotenv/config';
-import { addonBuilder, serveHTTP } from 'stremio-addon-sdk';
+import stremioAddonSdk from 'stremio-addon-sdk';
+const { addonBuilder, serveHTTP } = stremioAddonSdk;
 import parseTorrent from 'parse-torrent';
 
 const PORT = Number(process.env.PORT || 7000);
