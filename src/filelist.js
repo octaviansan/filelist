@@ -37,6 +37,25 @@ async function readBytes(response, limit) {
   return Buffer.concat(chunks, size);
 }
 
+// FileList uses 403 for more than one condition. Return only known codes:
+// never forward a response body or an error string to a log or to Stremio.
+async function denialCode(response) {
+  const fallback = 'api_' + response.status;
+  try {
+    const raw = (await readBytes(response, 8192)).toString('utf8').trim();
+    const data = raw.startsWith('{') ? JSON.parse(raw) : raw;
+    const message = typeof data === 'string' ? data : data.error?.message ?? data.error ?? data.message;
+    if (typeof message !== 'string') return fallback;
+    if (/too many (?:failed |invalid )?(?:authentications?|attempts?|logins?)|temporarily (?:banned|blocked|locked)/i.test(message))
+      return 'api_login_limit';
+    if (/(?:invalid|wrong|incorrect|missing|empty).{0,60}(?:user[ _-]?name|passkey|credentials)|(?:passkey|user[ _-]?name|credentials).{0,60}(?:invalid|wrong|incorrect|empty)/i.test(message))
+      return 'api_credentials';
+    if (/\bip(?: address)?\b.{0,50}(?:blocked|banned|not allowed|denied)|(?:blocked|banned|disallowed) ip\b/i.test(message))
+      return 'api_host_denied';
+  } catch { /* An unknown or oversized body is still an access denial. */ }
+  return fallback;
+}
+
 function normalize(row) {
   const id = String(row?.id ?? '');
   if (!/^[1-9]\d{0,12}$/.test(id) || typeof row.name !== 'string' || !row.name.trim()) return null;
@@ -72,19 +91,21 @@ export function createClient(env, request = fetch) {
     active++;
     try {
       const response = await request(url, {
-        headers: { 'User-Agent': 'FileList-Stremio/1.2.0', ...headers },
+        headers: { 'User-Agent': 'FileList-Stremio/1.2.1', ...headers },
         redirect: 'manual', signal: AbortSignal.timeout(timeout)
       });
       const { status } = response;
       const html = /text\/html/i.test(response.headers.get('content-type') || '');
       if (!response.ok || html) {
-        await response.body?.cancel();
+        const denied = stage === 'api' && [401, 403].includes(status);
+        const inspect = denied && !html;
+        const code = inspect ? await denialCode(response) : stage + '_' + status + (html ? '_html' : '');
+        if (!inspect) await response.body?.cancel();
         if (stage === 'api' && status === 404 && !html &&
             url.searchParams.get('action') === 'search-torrents') return null;
-        const code = stage + '_' + status + (html ? '_html' : '');
-        if (status === 429 || (stage === 'api' && [401, 403].includes(status))) {
+        if (status === 429 || denied) {
           reason = code;
-          hold = Date.now() + (status === 429 ? 300_000 : 60_000);
+          hold = Date.now() + (code === 'api_login_limit' ? hour : 300_000);
         }
         throw new LookupError(code);
       }

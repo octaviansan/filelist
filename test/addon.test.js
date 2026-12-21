@@ -163,3 +163,20 @@ test('empty FileList search yields no fabricated streams', async t => {
   const root = await f.prefix();
   assert.deepEqual(await (await f.get(root + '/stream/movie/tt1254207.json')).json(), { streams: [] });
 });
+
+test('diagnostics distinguish 403 responses without exposing rejected values or immediately retrying', async t => {
+  for (const [reason, code] of [
+    ['Invalid passkey/username', 'api_credentials'],
+    ['Too many failed authentications', 'api_login_limit'],
+    ['IP address is not allowed', 'api_host_denied'],
+    ['Unknown denial', 'api_403']
+  ]) {
+    const f = await fixture(t, () => Response.json({ error: reason + ' ' + env.FILELIST_PASSKEY }, { status: 403 }));
+    const prefix = await f.prefix();
+    for (const id of ['tt1254207', 'tt1234567']) {
+      const result = await f.get(prefix + '/stream/movie/' + id + '.json');
+      assert.deepEqual(await result.json(), { error: code });
+    }
+    assert.equal(f.requests.length, 2);
+  }
+});
