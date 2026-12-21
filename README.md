@@ -1,64 +1,41 @@
-# FileList.ro Stremio addon
+# FileList for Stremio
 
-A personal Node.js Stremio addon using the FileList.ro JSON API. It supports:
+A personal Node.js addon for FileList.io. It provides movie and TV search catalogs, IMDb stream lookups, and matching files for individual episodes in common season packs. Render hosts the addon. Your Stremio client handles torrent playback.
 
-- FileList name search through Stremio's catalog search.
-- IMDb-based stream lookup for movie and series detail pages.
-- Series episode lookup using `SxxExx` when Stremio supplies `tt...:season:episode` IDs.
-- Torrent info-hash extraction from FileList's authenticated `.torrent` download URL.
-- Short search caching to reduce FileList API usage.
+## Upgrade on Render
 
-## Deploy online with Render (no local Node.js required)
+1. Deploy the latest commit on the linked branch. The included Blueprint creates a random `ADDON_TOKEN` when synced. On an existing manual service, add this variable in **Environment** if absent. Use a new random value of 32 or more characters. Save and deploy.
+2. Keep `FILELIST_USERNAME` and `FILELIST_PASSKEY` in Render. If you have tried the old version with the previous domain, consider rotating the passkey and updating other clients that use it. The obsolete `FILELIST_API_URL` variable is ignored.
+3. Open your HTTPS service URL ending in `/configure`. Verify the address before entering anything. Paste only the **addon token**, then click **Test FileList**. This checks an authenticated API request without downloading a torrent.
+4. Remove the old addon from Stremio. Click **Install in Stremio** or paste the copied private link in the Addons search field. The bare `/manifest.json` is for setup and compatibility with old health checks. It cannot perform searches.
+5. Open a movie or choose an episode in Stremio's standard Cinemeta catalog. Return to the setup page and click **Test FileList** again to see the last lookup summary for this server process.
 
-This repository includes a `render.yaml` Blueprint for a Render web service. You do not need to run the addon on your PC.
+## Fresh install
 
-1. Create a **private** GitHub repository. Do not make it public because this project is configured for your personal FileList account.
-2. Upload the contents of this folder to that repository. Do **not** upload your `.env` file or your FileList passkey.
-3. Sign in to Render and choose **New → Blueprint**.
-4. Connect your GitHub account, select your private repository, and deploy the Blueprint.
-5. Render will ask for `FILELIST_USERNAME` and `FILELIST_PASSKEY`. Enter your FileList account credentials there. These are stored as Render environment variables, not in the repository or Stremio URL.
-6. Wait for the first deployment to finish. Render will provide a URL similar to `https://filelist-stremio-addon.onrender.com`.
-7. Open `https://YOUR-SERVICE.onrender.com/manifest.json` in a browser. If the addon is running, it should return the Stremio manifest JSON.
-8. In Stremio, open Addons → install by URL, and paste `https://YOUR-SERVICE.onrender.com/manifest.json`.
+Create a Render web service using the included Blueprint. Set the two FileList variables when prompted. Keep secrets in Render, even if your repository is private. Follow the setup steps above. On a free service the first request after inactivity may time out. Open the setup page to wake it, then reopen the title.
 
-### Render Free tier note
+## Privacy and playback
 
-The free web service can spin down after a period without requests. The first request after it sleeps may take a little while to wake it up. Free hosting is useful for trying the addon, but it does not guarantee instant 24/7 responses. Render's free-tier limits and availability can change.
+- Treat the installation link as a password. It contains a derived access token. Anyone who obtains the link can make requests using your account and may obtain your passkey from the personal tracker URL in a direct stream. Stremio may sync or cache addon URLs and stream information. Never share stream JSON, install links, environment values or unredacted logs.
+- Rotate `ADDON_TOKEN` and reinstall to revoke old installation links. If a tracker URL or private link leaked, also rotate your FileList passkey and update your clients. Rotating only the addon token cannot revoke a copied tracker key.
+- The addon uses HTTPS Basic authentication at the fixed FileList.io API origin. It only requests torrent metadata from the HTTPS FileList download endpoint. It never follows redirects and adds no DHT nodes or public trackers. The application logs only counts, media type, time and error codes. Hosting infrastructure can log request paths.
+- Direct streams include a FileList tracker from the torrent, an info hash and a video file index. HTTPS trackers are preferred. If a torrent only lists HTTP trackers, the default link leads to the FileList release page. Enabling the HTTP option creates a different installation link and may transmit your passkey in plaintext. Prefer HTTPS.
+- A match does not guarantee playback. Some peers do not exchange metadata, and the addon cannot control client-side peer discovery, client identification or seeding. Use only material you have permission to access. Confirm your client and seeding practices meet your tracker’s rules before starting a stream.
+- Lookups can request metadata for up to four releases, even when you do not play them. A release marked **Open release** opens its details in your browser when no usable direct stream was found. For season packs use a specific episode from the standard catalog. FileList search cards depend on the in-memory cache and may need a fresh search after the service sleeps.
 
-## Run locally (optional)
+## Troubleshooting
 
-1. Install Node.js 20 or newer.
-2. Copy `.env.example` to `.env`.
-3. Set `FILELIST_USERNAME` and `FILELIST_PASSKEY` in `.env`.
-4. Run:
+| Result | Next step |
+| --- | --- |
+| `token_missing` or `wrong_token` | Check the separate `ADDON_TOKEN` variable and confirm Render deployed the updated environment. |
+| `api_401` or `api_403` | Verify the API passkey and username. A 403 can also indicate a host restriction. |
+| `api_403_html` or `api_200_html` | A web page was returned instead of API data. Check whether FileList permits access from your hosting provider. |
+| `api_429` or `hourly_limit` | Wait before retrying. Other applications can consume the same account quota. |
+| Zero matches | Try another IMDb title or use FileList search. IDs such as TMDB IDs are not resolved automatically. |
+| `http_only` | No supported HTTPS tracker was present. Use the release link or review the HTTP warning before reinstalling. |
+| `episode_unmatched` | No video in the release could be confidently matched to that episode. |
+| `torrent_*` | The search succeeded but the metadata request or parsing failed. Check the code in the last lookup summary. |
 
-   ```bash
-   npm install
-   npm start
-   ```
+## Development
 
-5. Open `http://127.0.0.1:7000/manifest.json` to check the manifest.
-6. Install `http://127.0.0.1:7000/manifest.json` in Stremio.
-
-## Configuration and security
-
-- `FILELIST_USERNAME` and `FILELIST_PASSKEY` are required.
-- `FILELIST_API_URL` defaults to `https://filelist.ro/api.php`.
-- `CACHE_TTL_SECONDS` defaults to `300`.
-- `MAX_RESULTS` defaults to `30`.
-- Render provides the `PORT` environment variable automatically; the addon listens on it.
-- Never paste your FileList passkey into Stremio, a public GitHub repository, or a chat. Treat it like a password. If it is exposed, change/rotate it in FileList if that option is available.
-
-## Important notes / limitations
-
-- The addon uses the FileList API rather than scraping authenticated HTML pages. The API has a documented limit of 150 requests per hour per user; caching helps but does not guarantee staying below that limit during heavy use.
-- FileList's documented API offers name and IMDb searches, but no direct lookup-by-torrent-ID operation. The catalog result's stream handler therefore relies on its in-memory recent-search cache. Restarting the addon or opening an old catalog item can make that particular catalog stream unavailable; the IMDb stream integration is the preferred path.
-- FileList category labels are used heuristically to distinguish series from movies in the search catalog.
-- The addon returns torrent info hashes, not video files. Playback depends on Stremio's torrent-capable playback support and the torrent's swarm availability.
-- Only use this with content you are authorized to access and download, and follow FileList's rules and your local law.
-
-## API assumptions
-
-The current implementation expects the FileList API to accept `action=search-torrents`, `type=name` or `type=imdb`, and JSON output, and to return an array containing fields such as `id`, `name`, `size`, `seeders`, `leechers`, `category`, and `download_link`. Those response details have not been verified against a live FileList account in this package. If the API response differs, the adapter in `src/index.js` will need adjustment.
-
-The addon downloads torrent metadata using the authenticated `download_link` returned by the API, then extracts the info hash. Credentials are never placed in the Stremio manifest or returned stream objects.
+Use Node 22. Run `npm ci`, `npm test`, and `npm start`. Tests use simulated FileList responses. For local testing, set the three variables above in an untracked `.env` file, set `HOST=127.0.0.1`, and visit `http://127.0.0.1:7000/configure`. The app uses Render's `PORT` when set. `/healthz` checks the process without contacting FileList.

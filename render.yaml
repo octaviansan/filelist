@@ -4,9 +4,9 @@ services:
     runtime: node
     plan: free
     region: frankfurt
-    buildCommand: npm install
+    buildCommand: npm ci --omit=dev
     startCommand: npm start
-    healthCheckPath: /manifest.json
+    healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
         value: 22
@@ -18,5 +18,5 @@ services:
         value: 300
       - key: MAX_RESULTS
         value: 30
-      - key: FILELIST_API_URL
-        value: https://filelist.ro/api.php
+      - key: ADDON_TOKEN
+        generateValue: true

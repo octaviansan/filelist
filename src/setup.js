@@ -1,0 +1,79 @@
+'use strict';
+const byId = id => document.getElementById(id);
+const result = byId('result');
+const statusBox = byId('status');
+let link = '';
+function clearResult() {
+  result.hidden = true;
+  link = '';
+  byId('install').removeAttribute('href');
+  byId('copied').textContent = '';
+  statusBox.textContent = '';
+}
+
+function explain(code) {
+  const hints = {
+    token_missing: 'In Render, add ADDON_TOKEN with a separate random value of at least 24 characters. Save and deploy.',
+    wrong_token: 'The addon token did not match. Copy ADDON_TOKEN from this service’s Environment tab.',
+    credentials_missing: 'Set FILELIST_USERNAME and FILELIST_PASSKEY in Render, then save and deploy.',
+    api_401: 'FileList rejected the login. Check your username and API passkey in Render.',
+    api_403: 'FileList denied the request. Verify the API passkey and check whether this host is allowed.',
+    api_403_html: 'FileList returned a web access block. Check whether FileList allows requests from this Render host.',
+    api_429: 'FileList has rate-limited the account. Wait before retrying.',
+    hourly_limit: 'The addon reached its hourly API budget. Try again later.',
+    api_timeout: 'FileList did not respond in time. Try again in a minute.',
+    api_network: 'Render could not connect to FileList.io.',
+    api_rejected: 'FileList returned an API error. Check account API access and credentials in Render.',
+    http_only: 'Only HTTP trackers were available. Review the HTTP option above before deciding whether to reinstall.',
+    no_tracker: 'No supported FileList tracker was found.',
+    episode_unmatched: 'No matching video file was found for this episode.',
+    no_video: 'This release has no supported video file.',
+    torrent_format: 'FileList did not return valid torrent metadata.',
+    torrent_timeout: 'The torrent metadata request timed out.'
+  };
+  return (hints[code] || 'Unable to complete this request.') + ' (' + code + ')';
+}
+
+byId('setup').addEventListener('input', clearResult);
+byId('setup').addEventListener('submit', async event => {
+  event.preventDefault();
+  clearResult();
+  for (const id of ['token','http','test']) byId(id).disabled = true;
+  statusBox.className = '';
+  statusBox.textContent = 'Checking FileList.io…';
+  try {
+    const response = await fetch('/check' + (byId('http').checked ? '?http=1' : ''), {
+      method: 'POST', headers: { Authorization: 'Bearer ' + byId('token').value.trim() },
+      redirect: 'error', cache: 'no-store'
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      statusBox.className = 'error';
+      statusBox.textContent = explain(data.error);
+      return;
+    }
+    link = location.origin + data.path;
+    byId('install').href = 'stremio://' + location.host + data.path;
+    statusBox.textContent = 'FileList API connected.';
+    if (data.last) {
+      const { type, matches, playable, errors } = data.last;
+      statusBox.textContent += '\nLast ' + type + ' lookup' +
+        (matches === undefined ? ' failed.' : ' found ' + matches + ' releases and returned ' + playable + ' direct streams.');
+      for (const code of errors) statusBox.textContent += '\n' + explain(code);
+    }
+    result.hidden = false;
+  } catch {
+    statusBox.className = 'error';
+    statusBox.textContent = 'The addon did not respond. Check the latest Render deployment and try again.';
+  } finally {
+    for (const id of ['token','http','test']) byId(id).disabled = false;
+  }
+});
+byId('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(link);
+    byId('copied').textContent = 'Copied. Paste into the Stremio Addons search field.';
+  } catch {
+    byId('copied').textContent = 'Clipboard permission is required. Allow copying or use Install in Stremio.';
+  }
+});
