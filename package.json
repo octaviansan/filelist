@@ -1,0 +1,19 @@
+{
+  "name": "filelist-stremio-addon",
+  "version": "1.1.0",
+  "private": true,
+  "description": "A personal Stremio addon that searches the FileList.ro API and exposes matching private-tracker torrents.",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "parse-torrent": "^11.0.18",
+    "stremio-addon-sdk": "^1.6.10"
+  }
+}

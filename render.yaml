@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: filelist-stremio-addon
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /manifest.json
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: FILELIST_USERNAME
+        sync: false
+      - key: FILELIST_PASSKEY
+        sync: false
+      - key: CACHE_TTL_SECONDS
+        value: 300
+      - key: MAX_RESULTS
+        value: 30
+      - key: FILELIST_API_URL
+        value: https://filelist.ro/api.php
