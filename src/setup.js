@@ -32,6 +32,14 @@ function explain(code) {
     episode_unmatched: 'No matching video file was found for this episode.',
     no_video: 'This release has no supported video file.',
     torrent_format: 'FileList did not return valid torrent metadata.',
+    tb_auth: 'TorBox rejected the API key. Check TORBOX_API_KEY in Render.',
+    tb_plan: 'Your TorBox plan does not allow this feature.',
+    tb_pending: 'The torrent is still downloading on TorBox. Wait a minute and press play again.',
+    tb_active_limit: 'TorBox active download limit reached. Delete something in TorBox or wait.',
+    tb_cooldown_limit: 'TorBox is rate limiting new downloads. Wait a few minutes.',
+    tb_file_unmatched: 'The video file was not found in the TorBox torrent.',
+    tb_timeout: 'TorBox did not respond in time.',
+    tb_network: 'Render could not connect to TorBox.',
     torrent_timeout: 'The torrent metadata request timed out.'
   };
   return (hints[code] || 'Unable to complete this request.') + ' (' + code + ')';
@@ -58,6 +66,8 @@ byId('setup').addEventListener('submit', async event => {
     link = location.origin + data.path;
     byId('install').href = 'stremio://' + location.host + data.path;
     statusBox.textContent = 'FileList API connected.';
+    if (data.torbox === 'ok') statusBox.textContent += '\nTorBox connected.';
+    else if (data.torbox && data.torbox !== 'off') statusBox.textContent += '\nTorBox check failed: ' + explain(data.torbox);
     if (data.last) {
       const { type, matches, playable, errors } = data.last;
       statusBox.textContent += '\nLast ' + type + ' lookup' +

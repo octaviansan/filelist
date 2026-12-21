@@ -14,6 +14,12 @@ services:
         sync: false
       - key: FILELIST_PASSKEY
         sync: false
+      - key: TORBOX_API_KEY
+        sync: false
+      - key: TORBOX_ONLY_CACHED
+        value: 0
+      - key: TORBOX_WAIT_SECONDS
+        value: 20
       - key: CACHE_TTL_SECONDS
         value: 300
       - key: MAX_RESULTS

@@ -22,7 +22,7 @@ function memoize(ttl, limit, load) {
   };
 }
 
-async function readBytes(response, limit) {
+export async function readBytes(response, limit) {
   if (Number(response.headers.get('content-length')) > limit) {
     await response.body?.cancel();
     throw new LookupError('oversize');
@@ -91,7 +91,7 @@ export function createClient(env, request = fetch) {
     active++;
     try {
       const response = await request(url, {
-        headers: { 'User-Agent': 'FileList-Stremio/1.2.1', ...headers },
+        headers: { 'User-Agent': 'FileList-Stremio/1.3.0', ...headers },
         redirect: 'manual', signal: AbortSignal.timeout(timeout)
       });
       const { status } = response;
@@ -159,7 +159,7 @@ export function createClient(env, request = fetch) {
     try {
       const { infoHash, files, announce } = await parseTorrent(bytes);
       if (!/^[a-f0-9]{40}$/i.test(infoHash) || !files.length) throw new Error();
-      return { infoHash, files, announce };
+      return { infoHash, files, announce, torrent: bytes };
     } catch { throw new LookupError('torrent_format'); }
   });
 

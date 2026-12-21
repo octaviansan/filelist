@@ -14,6 +14,18 @@ A personal Node.js addon for FileList.io. It provides movie and TV search catalo
 
 Create a Render web service using the included Blueprint. Set the two FileList variables when prompted. Keep secrets in Render, even if your repository is private. Follow the setup steps above. On a free service the first request after inactivity may time out. Open the setup page to wake it, then reopen the title.
 
+## TorBox (optional)
+
+Set `TORBOX_API_KEY` in Render and redeploy. FileList searches stay the same, but streams now point at your addon (`/<private code>/play/<id>/<file>`). When you press play, the addon uploads the release's `.torrent` to TorBox (not a magnet, since the release is private), waits for it, and redirects Stremio to a TorBox CDN link. Releases already cached on TorBox are marked ⚡ and listed first. Neither your FileList passkey nor your TorBox key reaches Stremio.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TORBOX_API_KEY` | unset | Enables TorBox. Unset to return to direct torrent streams. |
+| `TORBOX_ONLY_CACHED` | `0` | `1` hides releases that TorBox would have to download first. |
+| `TORBOX_WAIT_SECONDS` | `20` | How long a play request waits for TorBox. After that it returns `tb_pending`; press play again. |
+
+TorBox limits uncached additions per hour, and the `.torrent` contains your FileList passkey, so TorBox's servers will contact the tracker with it. Check FileList's rules on debrid services and seeding first. The TorBox error codes start with `tb_`; **Test FileList** also reports whether the key works.
+
 ## Privacy and playback
 
 - Treat the installation link as a password. It contains a derived access token. Anyone who obtains the link can make requests using your account and may obtain your passkey from the personal tracker URL in a direct stream. Stremio may sync or cache addon URLs and stream information. Never share stream JSON, install links, environment values or unredacted logs.

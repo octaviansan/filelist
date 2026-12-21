@@ -5,6 +5,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { createAddon, manifest } from './addon.js';
 import { createClient, codeOf } from './filelist.js';
+import { createTorbox } from './torbox.js';
 
 const page = readFileSync(new URL('./setup.html', import.meta.url));
 const script = readFileSync(new URL('./setup.js', import.meta.url));
@@ -19,7 +20,7 @@ export function buildServer(env = process.env, request = fetch) {
   const route = mode => createHmac('sha256', token).update('stremio/v1/' + mode).digest('base64url');
   const secure = route('https');
   const mixed = route('http-allowed');
-  const addon = createAddon(createClient(env, request), env);
+  const addon = createAddon(createClient(env, request), env, createTorbox(env, request));
 
   return createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
@@ -39,9 +40,9 @@ export function buildServer(env = process.env, request = fetch) {
         if (req.method !== 'POST') return missing();
         if (!enabled) return send(503, { error: 'token_missing' });
         if (!equal(req.headers.authorization || '', 'Bearer ' + token)) return send(401, { error: 'wrong_token' });
-        await addon.check();
+        const torbox = await addon.check();
         const code = url.searchParams.get('http') === '1' ? mixed : secure;
-        return send(200, { path: '/' + code + '/manifest.json', last: addon.last });
+        return send(200, { path: '/' + code + '/manifest.json', last: addon.last, torbox });
       }
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
@@ -60,17 +61,27 @@ export function buildServer(env = process.env, request = fetch) {
       const allowHttp = equal(code, mixed);
       if (!allowHttp && !equal(code, secure)) return missing();
       if (parts.length === 1 && parts[0] === 'manifest.json') return send(200, manifest);
+      if (parts[0] === 'play') {
+        // /<code>/play/<filelist id>/<file index>[/<file name>] -> 302 to a TorBox CDN link
+        if (parts.length < 3 || parts.length > 4) return missing();
+        const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+        const target = await addon.play(parts[1], parts[2], ip);
+        res.writeHead(302, { Location: target });
+        return res.end();
+      }
       const [kind, type, rawId, rawExtra] = parts;
       if (!['catalog','stream','meta'].includes(kind) || parts.length < 3 || parts.length > 4 ||
           !path.endsWith('.json') || req.method !== 'GET') return missing();
       const id = decodeURIComponent(rawExtra ? rawId : rawId.slice(0, -5));
       const extra = new URLSearchParams(rawExtra?.slice(0, -5) || url.search);
-      const data = await addon.resource(kind, type, id, extra, allowHttp);
+      const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+      const origin = (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || proto + '://' + req.headers.host).replace(/\/+$/, '');
+      const data = await addon.resource(kind, type, id, extra, allowHttp, origin + '/' + code);
       send(200, data);
     } catch (e) {
       // Upstream errors can contain credentials. Never print raw messages or URLs.
       const error = e instanceof URIError ? 'bad_request' : codeOf(e);
-      send(error === 'bad_request' ? 400 : 502, { error });
+      send(error === 'bad_request' ? 400 : error === 'tb_pending' ? 503 : 502, { error });
     }
   });
 }

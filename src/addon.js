@@ -3,7 +3,7 @@ import { codeOf, LookupError } from './filelist.js';
 const types = ['movie', 'series'];
 const prefixes = ['tt', 'fl:'];
 export const manifest = {
-  id: 'ro.filelist.personal', name: 'FileList', version: '1.2.1',
+  id: 'ro.filelist.personal', name: 'FileList', version: '1.3.0',
   description: 'Personal FileList.io search and torrent streams for movies and TV episodes.',
   types, idPrefixes: prefixes,
   resources: [
@@ -84,11 +84,12 @@ function trackerFor(announce, allowHttp) {
     (allowHttp && urls.find(u => u.protocol === 'http:'));
 }
 
-async function makeStream(client, row, target, allowHttp) {
+async function makeStream(client, row, target, allowHttp, viaTorbox) {
   try {
     const { infoHash, files, announce } = await client.metadata(row);
     const file = pickFile(files, target, row);
     if (!file) return { error: target ? 'episode_unmatched' : 'no_video' };
+    if (viaTorbox) return { tb: { row, infoHash, file } };
     const tracker = trackerFor(announce, allowHttp);
     if (!tracker) return { error: !allowHttp && trackerFor(announce, true) ? 'http_only' : 'no_tracker' };
     const quality = row.name.match(/(?:2160|1080|720|480)p|4K/i)?.[0];
@@ -109,7 +110,18 @@ function matching(list, target) {
     .map(x => x.row);
 }
 
-export function createAddon(client, env) {
+function torboxStream({ row, file }, cached, base) {
+  const quality = row.name.match(/(?:2160|1080|720|480)p|4K/i)?.[0];
+  const description = (cached ? '⚡ Cached on TorBox\n' : '☁ Will download on TorBox\n') + row.name + '\n' + label(row);
+  return {
+    name: 'TorBox' + (cached ? ' ⚡' : '') + (quality ? '\n' + quality : ''),
+    description, title: description,
+    url: base + '/play/' + row.id + '/' + file.index + '/' + encodeURIComponent(file.name),
+    behaviorHints: { filename: file.name, videoSize: file.length, notWebReady: !/\.mp4$/i.test(file.name) }
+  };
+}
+
+export function createAddon(client, env, torbox) {
   const max = Math.min(100, Math.max(1, Number(env.MAX_RESULTS) || 30));
   let last = null;
   const record = (summary) => {
@@ -147,8 +159,26 @@ export function createAddon(client, env) {
     get last() { return last; },
     async check() {
       await client.search({ action: 'latest-torrents', limit: '1' });
+      if (!torbox?.enabled) return 'off';
+      try { await torbox.check(); return 'ok'; } catch (e) { return codeOf(e); }
     },
-    async resource(kind, type, id, extra, allowHttp) {
+    // Resolve one file of one FileList release to a TorBox CDN URL.
+    async play(id, index, ip) {
+      if (!torbox?.enabled) throw new LookupError('torbox_off');
+      if (!/^[1-9]\d{0,12}$/.test(id) || !/^\d{1,5}$/.test(index)) throw new LookupError('bad_request');
+      try {
+        const meta = await client.metadata({ id });
+        const file = meta.files[Number(index)];
+        if (!file || !/\.(mkv|mp4|avi|m4v|webm|mov|ts|m2ts|mpg|mpeg|wmv)$/i.test(file.name)) throw new LookupError('no_video');
+        const url = await torbox.resolve({ torrent: meta.torrent, infoHash: meta.infoHash, file: { name: file.name, length: file.length } }, ip);
+        record({ type: 'play', resource: 'torbox', errors: [] });
+        return url;
+      } catch (e) {
+        record({ type: 'play', resource: 'torbox', errors: [codeOf(e)] });
+        throw e;
+      }
+    },
+    async resource(kind, type, id, extra, allowHttp, base) {
       if (!types.includes(type)) throw new LookupError('bad_request');
       try {
         if (kind === 'catalog') {
@@ -167,9 +197,19 @@ export function createAddon(client, env) {
         const { rows, target } = await resolve(type, id);
         // Bounded parallel fetches prevent one slow release from blocking all later ones.
         const chosen = rows.slice(0, Math.min(4, max));
-        const results = await Promise.all(chosen.map(t => makeStream(client, t, target, allowHttp)));
-        const native = results.flatMap(r => r.stream ? [r.stream] : []);
+        const viaTorbox = Boolean(torbox?.enabled && base);
+        const results = await Promise.all(chosen.map(t => makeStream(client, t, target, allowHttp, viaTorbox)));
+        let native = results.flatMap(r => r.stream ? [r.stream] : []);
         const errors = [...new Set(results.flatMap(r => r.error ? [r.error] : []))];
+        if (viaTorbox) {
+          const items = results.flatMap(r => r.tb ? [r.tb] : []);
+          let cached = new Set();
+          try { cached = await torbox.cached(items.map(i => i.infoHash)); } catch (e) { errors.push(codeOf(e)); }
+          native = items.map(i => ({ cached: cached.has(i.infoHash.toLowerCase()), item: i }))
+            .filter(x => x.cached || !torbox.onlyCached)
+            .sort((a, b) => b.cached - a.cached)
+            .map(x => torboxStream(x.item, x.cached, base));
+        }
         record({ type, matches: rows.length, playable: native.length, errors });
         return { streams: native.length ? native : chosen.map(details) };
       } catch (e) {
