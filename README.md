@@ -1,5 +1,32 @@
 # FileList for Stremio
 
+## Cloudflare Workers
+
+Use the existing GitHub repository with **Workers & Pages → Create → Import a repository**. Select `main`, keep the repository root and use the Worker name `filelist-stremio-addon`. The deploy command is `npx wrangler deploy`. The checked-in configuration creates a SQLite-backed Durable Object on the Workers Free plan. No custom domain or paid plan is needed.
+
+In the Worker's **Settings → Variables and Secrets**, save each of these as a **Secret** and deploy the changes. Until all required credentials are present the Worker returns HTTP 503. Keep the values out of build variables, Git and logs.
+
+- `ADDON_TOKEN`
+- `FILELIST_USERNAME`
+- `FILELIST_PASSKEY`
+- `TORBOX_API_KEY`
+
+Use the matching Render service's credentials or a separate random addon token of 32 to 128 URL-safe characters. Keep the addon token in a password manager. The Worker uses its own HTTPS address, so omit `PUBLIC_URL` and `RENDER_EXTERNAL_URL`.
+
+Open `/healthz` on the deployed host to check readiness. Then open the root URL and paste only `ADDON_TOKEN`. Choose **Test FileList** to verify FileList and TorBox before installing. The Worker requires TorBox so a missing key cannot expose a tracker link to Stremio. The HTTP tracker option only affects native playback on Node. Search again if a cached catalog item expires.
+
+Select **Install in Stremio** or paste the private manifest URL into Stremio. Anyone with that link can use the addon. Keep it private. Only use media you are authorized to access.
+
+### Render backup
+
+The original Node entry point and Render configuration remain available. Host changes require a new private installation URL. Keep the Render URL somewhere private and switch back manually if needed. Use one installation at a time to avoid duplicate results. Switching hosts does not restore an exhausted Render quota.
+
+### Local checks
+
+With Node 24, run `npm ci && node --test` and `npx wrangler deploy --dry-run`. For local Worker development, copy `.dev.vars.example` to `.dev.vars`, fill in test credentials, and use `npx wrangler dev --local-protocol https`. The secret file is ignored by Git.
+
+## Node and Render setup
+
 A personal Node.js addon for FileList.io. It provides movie and TV search catalogs, IMDb stream lookups, and matching files for individual episodes in common season packs. Render hosts the addon. Your Stremio client handles torrent playback.
 
 ## Upgrade on Render

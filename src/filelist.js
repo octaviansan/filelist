@@ -116,7 +116,7 @@ export function createClient(env, request = fetch) {
     } finally { active--; }
   }
 
-  const search = memoize(ttl, 100, async params => {
+  const search = memoize(ttl, env.WORKER_MODE === true ? 12 : 100, async params => {
     // Pin the origin even if an old Render Blueprint still sets FILELIST_API_URL.
     const url = new URL('api.php?' + params, base);
     const bytes = await get(url, {
@@ -140,7 +140,7 @@ export function createClient(env, request = fetch) {
     return list;
   });
 
-  const metadata = memoize(hour, 120, async (id, link) => {
+  const metadata = memoize(hour, env.WORKER_MODE === true ? 6 : 120, async (id, link) => {
     // Keep FileList's signed query only on the exact HTTPS download endpoint.
     const url = new URL('download.php', base);
     url.searchParams.set('id', id);
