@@ -32,6 +32,12 @@ function explain(code) {
     episode_unmatched: 'No matching video file was found for this episode.',
     no_video: 'This release has no supported video file.',
     torrent_format: 'FileList did not return valid torrent metadata.',
+    tb_identity: 'TorBox returned a different transfer. Retry from a fresh stream list.',
+    tb_queued: 'TorBox queued the transfer. Check available download slots.',
+    tb_no_id: 'TorBox did not return a transfer ID.',
+    tb_bad_link: 'TorBox did not return a usable HTTPS video link.',
+    tb_private_link: 'The video link contained a credential. The addon blocked it to protect your account.',
+    tb_429: 'TorBox is limiting requests. Wait before trying again.',
     tb_auth: 'TorBox rejected the API key. Check TORBOX_API_KEY in your hosting dashboard.',
     tb_plan: 'Your TorBox plan does not allow this feature.',
     tb_pending: 'The torrent is still downloading on TorBox. Wait a minute and press play again.',
@@ -68,11 +74,20 @@ byId('setup').addEventListener('submit', async event => {
     statusBox.textContent = 'FileList API connected.';
     if (data.torbox === 'ok') statusBox.textContent += '\nTorBox connected.';
     else if (data.torbox && data.torbox !== 'off') statusBox.textContent += '\nTorBox check failed: ' + explain(data.torbox);
-    if (data.last) {
+    if (data.playback) {
+      const { at_ms, result } = data.playback;
+      const message = result === 'redirected' ? 'Sent the video link to the player.'
+        : result === 'resolving' ? 'Requested a video link. No result yet.' : explain(result);
+      statusBox.textContent += '\nLast playback at ' + new Date(at_ms).toLocaleTimeString() + ' — ' + message;
+    }
+    if (data.last && data.last.type !== 'play') {
       const { type, matches, playable, errors } = data.last;
       statusBox.textContent += '\nLast ' + type + ' lookup' +
         (matches === undefined ? ' failed.' : ' found ' + matches + ' releases and returned ' + playable + ' direct streams.');
       for (const code of errors) statusBox.textContent += '\n' + explain(code);
+    }
+    if (data.last?.type === 'play' && !data.playback) {
+      statusBox.textContent += '\nLast playback — ' + (data.last.errors.map(explain).join(' ') || 'Sent the video link to the player.');
     }
     result.hidden = false;
   } catch {

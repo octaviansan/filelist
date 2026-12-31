@@ -3,7 +3,7 @@ import { codeOf, LookupError } from './filelist.js';
 const types = ['movie', 'series'];
 const prefixes = ['tt', 'fl:'];
 export const manifest = {
-  id: 'ro.filelist.personal', name: 'FileList', version: '1.3.0',
+  id: 'ro.filelist.personal', name: 'FileList', version: '1.3.1',
   description: 'Personal FileList.io search and torrent streams for movies and TV episodes.',
   types, idPrefixes: prefixes,
   resources: [

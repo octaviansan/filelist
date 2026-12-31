@@ -8,7 +8,7 @@ const equal = (a,b) => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
-export function createHandler(env, request, page, script) {
+export function createHandler(env, request, page, script, playback) {
   const token = env.ADDON_TOKEN?.trim() || '';
   const enabled = token.length >= 24 && token !== env.FILELIST_PASSKEY?.trim();
   const route = mode => createHmac('sha256', token).update('stremio/v1/' + mode).digest('base64url');
@@ -36,7 +36,7 @@ export function createHandler(env, request, page, script) {
         if (!equal(req.headers.authorization || '', 'Bearer ' + token)) return send(401, { error: 'wrong_token' });
         const torbox = await addon.check();
         const code = url.searchParams.get('http') === '1' ? mixed : secure;
-        return send(200, { path: '/' + code + '/manifest.json', last: addon.last, torbox });
+        return send(200, { path: '/' + code + '/manifest.json', last: addon.last, torbox, playback: playback?.read() });
       }
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
@@ -59,9 +59,16 @@ export function createHandler(env, request, page, script) {
         // /<code>/play/<filelist id>/<file index>[/<file name>] -> 302 to a TorBox CDN link
         if (parts.length < 3 || parts.length > 4) return missing();
         const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-        const target = await addon.play(parts[1], parts[2], ip);
-        res.writeHead(302, { Location: target });
-        return res.end();
+        playback?.record('resolving');
+        try {
+          const target = await addon.play(parts[1], parts[2], ip);
+          res.writeHead(302, { Location: target });
+          playback?.record('redirected');
+          return res.end();
+        } catch (e) {
+          playback?.record(codeOf(e));
+          throw e;
+        }
       }
       const [kind, type, rawId, rawExtra] = parts;
       if (!['catalog','stream','meta'].includes(kind) || parts.length < 3 || parts.length > 4 ||

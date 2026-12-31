@@ -19,6 +19,7 @@ export function createTorbox(env, request = fetch) {
   const key = env.TORBOX_API_KEY?.trim();
   const wait = Math.max(0, Math.min(25, Number(env.TORBOX_WAIT_SECONDS ?? 20))) * 1000;
   const onlyCached = /^(?:1|true|yes)$/i.test(env.TORBOX_ONLY_CACHED || '');
+  const pending = new Map();
   const known = new Map(); // infoHash -> { id, until }
 
   async function call(path, { method = 'GET', query = {}, form, token = false } = {}) {
@@ -29,10 +30,14 @@ export function createTorbox(env, request = fetch) {
     try {
       response = await request(url, {
         method, body: form, redirect: 'manual', signal: AbortSignal.timeout(10_000),
-        headers: { Authorization: 'Bearer ' + key, Accept: 'application/json', 'User-Agent': 'FileList-Stremio/1.3.0' }
+        headers: { ...(token ? {} : {Authorization: 'Bearer ' + key}), Accept: 'application/json', 'User-Agent': 'FileList-Stremio/1.3.1' }
       });
     } catch (e) {
       throw new LookupError(['TimeoutError', 'AbortError'].includes(e.name) ? 'tb_timeout' : 'tb_network');
+    }
+    if (token && [301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel();
+      return { data: response.headers.get('location') };
     }
     let body = null;
     try { body = JSON.parse((await readBytes(response, 2 * 1024 ** 2)).toString('utf8')); } catch (e) {
@@ -42,33 +47,81 @@ export function createTorbox(env, request = fetch) {
     return body;
   }
 
-  async function info(id) {
-    const { data } = await call('torrents/mylist', { query: { id, bypass_cache: 'true' } });
-    return Array.isArray(data) ? data[0] : data;
+  async function info(id, hash) {
+    const { data } = await call('torrents/myitem', { query: { id, files: 'true', bypass_cache: 'true' } });
+    if (data && (String(data.id) !== String(id) || (data.hash && data.hash.toLowerCase() !== hash)))
+      throw new LookupError('tb_identity');
+    return data;
   }
 
-  async function add(torrent, infoHash) {
-    const hit = known.get(infoHash);
-    if (hit && hit.until > Date.now()) return hit.id;
+  async function existing(hash) {
+    const {data} = await call('torrents/mylist', {query: {limit: 50, files: 'false', bypass_cache: 'true'}});
+    return Array.isArray(data) ? data.find(t => t.hash?.toLowerCase() === hash)?.id : null;
+  }
+
+  async function add(torrent, hash) {
+    const prior = await existing(hash).catch(() => null);
+    if (prior != null) return prior;
     const form = new FormData();
     form.set('file', new Blob([torrent], { type: 'application/x-bittorrent' }), 'release.torrent');
     form.set('seed', '3');          // 3 = do not seed on TorBox
     form.set('allow_zip', 'false');
-    const { data } = await call('torrents/createtorrent', { method: 'POST', form });
-    const id = data?.torrent_id;
-    if (!Number.isInteger(id)) throw new LookupError(data?.queued_id ? 'tb_queued' : 'tb_no_id');
-    known.set(infoHash, { id, until: Date.now() + 30 * 60_000 });
-    return id;
+    let data;
+    try {
+      ({data} = await call('torrents/createtorrent', { method: 'POST', form }));
+    } catch (e) {
+      // A concurrent client may already have added this release.
+      const found = await existing(hash).catch(() => null);
+      if (found != null) return found;
+      throw e;
+    }
+    if (data?.queued_id && !data.torrent_id) throw new LookupError('tb_queued');
+    return data?.torrent_id ?? data?.id ?? await existing(hash);
   }
 
-  async function ready(id) {
+  // Stremio may probe with HEAD and open several byte ranges concurrently.
+  async function transfer(torrent, hash) {
+    const hit = known.get(hash);
+    if (hit && hit.until > Date.now()) return hit.id;
+    if (pending.has(hash)) return pending.get(hash);
+    const promise = add(torrent, hash).then(id => {
+      if (!Number.isSafeInteger(Number(id)) || Number(id) <= 0) throw new LookupError('tb_no_id');
+      if (known.size >= 100) known.delete(known.keys().next().value);
+      known.set(hash, { id, until: Date.now() + 30 * 60_000 });
+      return id;
+    }).finally(() => pending.delete(hash));
+    pending.set(hash, promise);
+    return promise;
+  }
+
+  async function ready(id, hash) {
     const until = Date.now() + wait;
     for (;;) {
-      const t = await info(id);
-      if (t?.files?.length && (t.download_finished || t.download_present)) return t;
-      if (Date.now() + 2000 > until) throw new LookupError('tb_pending');
-      await sleep(2000);
+      const t = await info(id, hash);
+      // myitem only exposes files after completion. Some cached items lack the flags.
+      if (t?.files?.length && (t.download_finished || t.download_present ||
+          ['cached','completed','uploading'].includes(t.download_state) ||
+          (t.download_finished == null && t.download_present == null && !t.download_state))) return t;
+      if (Date.now() + 1000 > until) throw new LookupError('tb_pending');
+      await sleep(1000);
     }
+  }
+
+  function safeLink(raw) {
+    let url;
+    try { url = new URL(raw); } catch { throw new LookupError('tb_bad_link'); }
+    if (url.protocol === 'http:' && !url.port &&
+        /\.(?:torbox\.app|tb-cdn\.(?:cx|io|pw|sh|st|to|earth))$/i.test(url.hostname)) url.protocol = 'https:';
+    if (url.protocol !== 'https:' || url.username || url.password || url.hostname === 'api.torbox.app')
+      throw new LookupError('tb_bad_link');
+    let decoded = url.href;
+    for (let i=0; i<5; i++) {
+      if ([key, env.FILELIST_PASSKEY, env.ADDON_TOKEN].some(s => s?.trim() && decoded.includes(s.trim())))
+        throw new LookupError('tb_private_link');
+      if (!/%[0-9a-f]{2}/i.test(decoded)) return url.href;
+      decoded = decoded.replace(/%([0-9a-f]{2})/ig, (_,hex) => String.fromCharCode(parseInt(hex,16)));
+    }
+    throw new LookupError('tb_bad_link');
   }
 
   return {
@@ -93,22 +146,21 @@ export function createTorbox(env, request = fetch) {
       const hash = infoHash.toLowerCase();
       let id, t;
       try {
-        id = await add(torrent, hash);
-        t = await ready(id);
+        id = await transfer(torrent, hash);
+        t = await ready(id, hash);
       } catch (e) {
         if (!(e instanceof LookupError) || e.message !== 'tb_pending') known.delete(hash);
         throw e;
       }
-      const match = t.files.find(f => Number(f.size) === file.length && baseName(f.name) === baseName(file.name))
-        ?? t.files.find(f => Number(f.size) === file.length);
-      if (!match) throw new LookupError('tb_file_unmatched');
-      const query = { torrent_id: id, file_id: match.id, zip_link: 'false' };
+      const candidates = t.files.filter(f => Number(f.size) === file.length);
+      const match = candidates.find(f => baseName(f.name) === baseName(file.name))
+        ?? (candidates.length === 1 ? candidates[0] : null);
+      if (match?.id == null) throw new LookupError('tb_file_unmatched');
+      // Request only the chosen file. Never follow the redirect or relay video.
+      const query = { torrent_id: id, file_id: match.id, redirect: 'true', append_name: 'true' };
       if (ip && /^[0-9a-f:.]{3,45}$/i.test(ip)) query.user_ip = ip;
       const { data } = await call('torrents/requestdl', { query, token: true });
-      let url;
-      try { url = new URL(data); } catch { throw new LookupError('tb_bad_link'); }
-      if (url.protocol !== 'https:') throw new LookupError('tb_bad_link');
-      return url.href;
+      return safeLink(data);
     }
   };
 }

@@ -15,23 +15,21 @@ export class Addon extends DurableObject {
         if (!env.TORBOX_API_KEY?.trim() || !env.FILELIST_USERNAME?.trim() ||
             !env.FILELIST_PASSKEY?.trim() || (env.ADDON_TOKEN?.trim().length || 0) < 24 ||
             env.ADDON_TOKEN.trim() === env.FILELIST_PASSKEY.trim()) return unavailable()
-        this.handler = createHandler(env,fetch,Buffer.from(html),Buffer.from(script))
+        // One private status per addon. Never store a link, title, IP or token.
+        const sql = this.ctx.storage.sql
+        sql.exec('CREATE TABLE IF NOT EXISTS playback (slot INTEGER PRIMARY KEY, at_ms INTEGER, result TEXT)')
+        const playback = {
+          record(result) {
+            sql.exec('INSERT OR REPLACE INTO playback VALUES (1, ?, ?)', Date.now(), result)
+          },
+          read() {
+            return sql.exec('SELECT at_ms, result FROM playback WHERE slot=1 AND at_ms >= ?', Date.now()-3600000).toArray()[0]
+          }
+        }
+        this.handler = createHandler(env,fetch,Buffer.from(html),Buffer.from(script),playback)
         this.origin = origin
       }
-      const response = await respond(this.handler,request)
-      if (response.status === 302) {
-        const url = new URL(response.headers.get('location'))
-        if (url.protocol !== 'https:' || url.username || url.password || url.hostname === 'api.torbox.app') return unavailable()
-        let value = url.href
-        const secrets = [this.env.ADDON_TOKEN, this.env.TORBOX_API_KEY, this.env.FILELIST_PASSKEY]
-        for (let i=0; i<5; i++) {
-          if (secrets.some(secret => value.includes(secret.trim()))) return unavailable()
-          if (!/%[0-9a-f]{2}/i.test(value)) return response
-          value = value.replace(/%([a-f0-9]{2})/ig, (_,hex) => String.fromCharCode(parseInt(hex,16)))
-        }
-        return unavailable()
-      }
-      return response
+      return await respond(this.handler, request)
     } catch { return unavailable() }
   }
 }

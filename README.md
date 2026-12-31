@@ -17,6 +17,10 @@ Open `/healthz` on the deployed host to check readiness. Then open the root URL 
 
 Select **Install in Stremio** or paste the private manifest URL into Stremio. Anyone with that link can use the addon. Keep it private. Only use media you are authorized to access.
 
+### Checking playback
+
+If Stremio keeps loading, return to the setup page and choose **Test FileList**. The authenticated result shows the last playback attempt from the past hour. A redirect means the addon issued a video link. It cannot confirm whether the player received the first frame. The Worker retains one timestamp and status code, overwritten by the next attempt. It keeps titles, private links, IP addresses and credentials out of this record.
+
 ### Render backup
 
 The original Node entry point and Render configuration remain available. Host changes require a new private installation URL. Keep the Render URL somewhere private and switch back manually if needed. Use one installation at a time to avoid duplicate results. Switching hosts does not restore an exhausted Render quota.
