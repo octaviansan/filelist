@@ -91,7 +91,7 @@ export function createClient(env, request = fetch) {
     active++;
     try {
       const response = await request(url, {
-        headers: { 'User-Agent': 'FileList-Stremio/1.3.1', ...headers },
+        headers: { 'User-Agent': 'FileList-Stremio/1.3.2', ...headers },
         redirect: 'manual', signal: AbortSignal.timeout(timeout)
       });
       const { status } = response;

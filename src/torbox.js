@@ -1,3 +1,4 @@
+import { playbackTarget } from './playback.js';
 import { LookupError, readBytes } from './filelist.js';
 
 const origin = 'https://api.torbox.app';
@@ -30,7 +31,7 @@ export function createTorbox(env, request = fetch) {
     try {
       response = await request(url, {
         method, body: form, redirect: 'manual', signal: AbortSignal.timeout(10_000),
-        headers: { ...(token ? {} : {Authorization: 'Bearer ' + key}), Accept: 'application/json', 'User-Agent': 'FileList-Stremio/1.3.1' }
+        headers: { ...(token ? {} : {Authorization: 'Bearer ' + key}), Accept: 'application/json', 'User-Agent': 'FileList-Stremio/1.3.2' }
       });
     } catch (e) {
       throw new LookupError(['TimeoutError', 'AbortError'].includes(e.name) ? 'tb_timeout' : 'tb_network');
@@ -107,23 +108,6 @@ export function createTorbox(env, request = fetch) {
     }
   }
 
-  function safeLink(raw) {
-    let url;
-    try { url = new URL(raw); } catch { throw new LookupError('tb_bad_link'); }
-    if (url.protocol === 'http:' && !url.port &&
-        /\.(?:torbox\.app|tb-cdn\.(?:cx|io|pw|sh|st|to|earth))$/i.test(url.hostname)) url.protocol = 'https:';
-    if (url.protocol !== 'https:' || url.username || url.password || url.hostname === 'api.torbox.app')
-      throw new LookupError('tb_bad_link');
-    let decoded = url.href;
-    for (let i=0; i<5; i++) {
-      if ([key, env.FILELIST_PASSKEY, env.ADDON_TOKEN].some(s => s?.trim() && decoded.includes(s.trim())))
-        throw new LookupError('tb_private_link');
-      if (!/%[0-9a-f]{2}/i.test(decoded)) return url.href;
-      decoded = decoded.replace(/%([0-9a-f]{2})/ig, (_,hex) => String.fromCharCode(parseInt(hex,16)));
-    }
-    throw new LookupError('tb_bad_link');
-  }
-
   return {
     enabled: Boolean(key),
     onlyCached,
@@ -141,7 +125,7 @@ export function createTorbox(env, request = fetch) {
       else if (data && typeof data === 'object') Object.keys(data).forEach(put);
       return out;
     },
-    // .torrent bytes in, short-lived CDN URL out.
+    // Resolve only the requested file to a safe URL or a private media handle.
     async resolve({ torrent, infoHash, file }, ip) {
       const hash = infoHash.toLowerCase();
       let id, t;
@@ -156,11 +140,11 @@ export function createTorbox(env, request = fetch) {
       const match = candidates.find(f => baseName(f.name) === baseName(file.name))
         ?? (candidates.length === 1 ? candidates[0] : null);
       if (match?.id == null) throw new LookupError('tb_file_unmatched');
-      // Request only the chosen file. Never follow the redirect or relay video.
+      // Request only the chosen file. Resolve the CDN target without automatic redirects.
       const query = { torrent_id: id, file_id: match.id, redirect: 'true', append_name: 'true' };
       if (ip && /^[0-9a-f:.]{3,45}$/i.test(ip)) query.user_ip = ip;
       const { data } = await call('torrents/requestdl', { query, token: true });
-      return safeLink(data);
+      return playbackTarget(data, env, request, file.length);
     }
   };
 }

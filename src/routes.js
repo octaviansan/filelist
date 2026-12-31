@@ -56,12 +56,21 @@ export function createHandler(env, request, page, script, playback) {
       if (!allowHttp && !equal(code, secure)) return missing();
       if (parts.length === 1 && parts[0] === 'manifest.json') return send(200, manifest);
       if (parts[0] === 'play') {
-        // /<code>/play/<filelist id>/<file index>[/<file name>] -> 302 to a TorBox CDN link
+        // /<code>/play/<filelist id>/<file index>[/<file name>] -> safe redirect or private stream
         if (parts.length < 3 || parts.length > 4) return missing();
         const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
         playback?.record('resolving');
         try {
-          const target = await addon.play(parts[1], parts[2], ip);
+          let target = await addon.play(parts[1], parts[2], ip);
+          if (typeof target !== 'string') {
+            if (env.WORKER_MODE !== true) throw new LookupError('tb_private_link');
+            target = await target.open(req.method, req.headers.range);
+            if (typeof target !== 'string') {
+              res.writeHead(target.status, target.headers);
+              playback?.record(target.status === 416 ? 'tb_cdn_range' : req.method === 'HEAD' ? 'probe' : 'streaming');
+              return res.end(target.body);
+            }
+          }
           res.writeHead(302, { Location: target });
           playback?.record('redirected');
           return res.end();

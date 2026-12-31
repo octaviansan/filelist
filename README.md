@@ -17,9 +17,13 @@ Open `/healthz` on the deployed host to check readiness. Then open the root URL 
 
 Select **Install in Stremio** or paste the private manifest URL into Stremio. Anyone with that link can use the addon. Keep it private. Only use media you are authorized to access.
 
+### Private TorBox links
+
+FileList redirects safe HTTPS links directly to the player. If a link contains the TorBox key, only the authenticated Cloudflare Worker can fetch it from a recognized TorBox host. Video then passes through the Worker without caching or buffering the entire file. This uses Workers and Durable Objects resources and is subject to Cloudflare limits. Render does not relay video. Links containing the FileList passkey or addon token remain blocked.
+
 ### Checking playback
 
-If Stremio keeps loading, return to the setup page and choose **Test FileList**. The authenticated result shows the last playback attempt from the past hour. A redirect means the addon issued a video link. It cannot confirm whether the player received the first frame. The Worker retains one timestamp and status code, overwritten by the next attempt. It keeps titles, private links, IP addresses and credentials out of this record.
+If Stremio keeps loading, return to the setup page and choose **Test FileList**. The authenticated result shows the last playback attempt from the past hour. A redirect means the addon issued a video link. A private video response means TorBox returned media headers to the Worker. It cannot confirm whether the player received the first frame. The Worker retains one timestamp and status code, overwritten by the next attempt. It keeps titles, private links, IP addresses and credentials out of this record.
 
 ### Render backup
 
@@ -61,7 +65,7 @@ TorBox limits uncached additions per hour, and the `.torrent` contains your File
 
 - Treat the installation link as a password. It contains a derived access token. Anyone who obtains the link can make requests using your account and may obtain your passkey from the personal tracker URL in a direct stream. Stremio may sync or cache addon URLs and stream information. Never share stream JSON, install links, environment values or unredacted logs.
 - Rotate `ADDON_TOKEN` and reinstall to revoke old installation links. If a tracker URL or private link leaked, also rotate your FileList passkey and update your clients. Rotating only the addon token cannot revoke a copied tracker key.
-- The addon uses HTTPS Basic authentication at the fixed FileList.io API origin. It only requests torrent metadata from the HTTPS FileList download endpoint. It never follows redirects and adds no DHT nodes or public trackers. The application logs only counts, media type, time and error codes. Hosting infrastructure can log request paths.
+- The addon uses HTTPS Basic authentication at the fixed FileList.io API origin. It only requests torrent metadata from the HTTPS FileList download endpoint. It never follows tracker redirects and adds no DHT nodes or public trackers. The application logs only counts, media type, time and error codes. Hosting infrastructure can log request paths.
 - Direct streams include a FileList tracker from the torrent, an info hash and a video file index. HTTPS trackers are preferred. If a torrent only lists HTTP trackers, the default link leads to the FileList release page. Enabling the HTTP option creates a different installation link and may transmit your passkey in plaintext. Prefer HTTPS.
 - A match does not guarantee playback. Some peers do not exchange metadata, and the addon cannot control client-side peer discovery, client identification or seeding. Use only material you have permission to access. Confirm your client and seeding practices meet your tracker’s rules before starting a stream.
 - Lookups can request metadata for up to four releases, even when you do not play them. A release marked **Open release** opens its details in your browser when no usable direct stream was found. For season packs use a specific episode from the standard catalog. FileList search cards depend on the in-memory cache and may need a fresh search after the service sleeps.

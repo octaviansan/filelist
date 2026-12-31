@@ -1,4 +1,4 @@
-// Adapt the addon's small, buffered responses. A video is always a redirect.
+// Pass a media ReadableStream straight to Response without buffering it.
 export async function respond(handler, request) {
   const url = new URL(request.url)
   const headers = Object.fromEntries(request.headers)

@@ -36,6 +36,11 @@ function explain(code) {
     tb_queued: 'TorBox queued the transfer. Check available download slots.',
     tb_no_id: 'TorBox did not return a transfer ID.',
     tb_bad_link: 'TorBox did not return a usable HTTPS video link.',
+    tb_cdn_range: 'TorBox returned an invalid video range. Reopen the episode.',
+    tb_cdn_network: 'The Worker could not reach the TorBox video server.',
+    tb_cdn_format: 'The TorBox server did not return video data.',
+    tb_cdn_403: 'The TorBox video server denied the request.',
+    tb_redirect_loop: 'TorBox redirected the video too many times.',
     tb_private_link: 'The video link contained a credential. The addon blocked it to protect your account.',
     tb_429: 'TorBox is limiting requests. Wait before trying again.',
     tb_auth: 'TorBox rejected the API key. Check TORBOX_API_KEY in your hosting dashboard.',
@@ -77,6 +82,8 @@ byId('setup').addEventListener('submit', async event => {
     if (data.playback) {
       const { at_ms, result } = data.playback;
       const message = result === 'redirected' ? 'Sent the video link to the player.'
+        : result === 'streaming' ? 'TorBox responded to the private video request.'
+        : result === 'probe' ? 'The player checked file details. Waiting for a video request.'
         : result === 'resolving' ? 'Requested a video link. No result yet.' : explain(result);
       statusBox.textContent += '\nLast playback at ' + new Date(at_ms).toLocaleTimeString() + ' — ' + message;
     }
