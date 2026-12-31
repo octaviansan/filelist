@@ -1,3 +1,4 @@
+import { reportedTracks } from './subtitles.mjs';
 import parseTorrent from 'parse-torrent';
 
 const base = 'https://filelist.io/';
@@ -67,7 +68,7 @@ function normalize(row) {
     id, name: row.name.trim().slice(0, 400), type: series ? 'series' : 'movie',
     size: Number(row.size) || 0, seeders: Number(row.seeders) || 0,
     leechers: Number(row.leechers) || 0, free: Boolean(Number(row.freeleech)),
-    download: row.download_link
+    tracks: reportedTracks(row), download: row.download_link
   };
 }
 
@@ -91,7 +92,7 @@ export function createClient(env, request = fetch) {
     active++;
     try {
       const response = await request(url, {
-        headers: { 'User-Agent': 'FileList-Stremio/1.3.2', ...headers },
+        headers: { 'User-Agent': 'FileList-Stremio/1.4.0', ...headers },
         redirect: 'manual', signal: AbortSignal.timeout(timeout)
       });
       const { status } = response;

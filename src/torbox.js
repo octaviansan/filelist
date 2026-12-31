@@ -1,10 +1,17 @@
-import { playbackTarget } from './playback.js';
+import { createSubtitleLookup, reportedTracks, subtitleLabel } from './subtitles.mjs';
+import { inspect, playbackTarget } from './playback.js';
 import { LookupError, readBytes } from './filelist.js';
 
 const origin = 'https://api.torbox.app';
 const root = '/v1/api/';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const baseName = s => String(s).split('/').pop();
+
+function matchingFile(files, file) {
+  const candidates = files.filter(f => Number(f.size) === file.length);
+  return candidates.find(f => baseName(f.name) === baseName(file.name))
+    ?? (candidates.length === 1 ? candidates[0] : null);
+}
 
 // Map TorBox failures to short codes. Never forward a body, URL or key.
 function codeFrom(status, body) {
@@ -18,6 +25,7 @@ function codeFrom(status, body) {
 
 export function createTorbox(env, request = fetch) {
   const key = env.TORBOX_API_KEY?.trim();
+  const subtitles = createSubtitleLookup(env.WORKER_MODE === true && key, request, link => inspect(link, env).url.href);
   const wait = Math.max(0, Math.min(25, Number(env.TORBOX_WAIT_SECONDS ?? 20))) * 1000;
   const onlyCached = /^(?:1|true|yes)$/i.test(env.TORBOX_ONLY_CACHED || '');
   const pending = new Map();
@@ -31,7 +39,7 @@ export function createTorbox(env, request = fetch) {
     try {
       response = await request(url, {
         method, body: form, redirect: 'manual', signal: AbortSignal.timeout(10_000),
-        headers: { ...(token ? {} : {Authorization: 'Bearer ' + key}), Accept: 'application/json', 'User-Agent': 'FileList-Stremio/1.3.2' }
+        headers: { ...(token ? {} : {Authorization: 'Bearer ' + key}), Accept: 'application/json', 'User-Agent': 'FileList-Stremio/1.4.0' }
       });
     } catch (e) {
       throw new LookupError(['TimeoutError', 'AbortError'].includes(e.name) ? 'tb_timeout' : 'tb_network');
@@ -112,17 +120,32 @@ export function createTorbox(env, request = fetch) {
     enabled: Boolean(key),
     onlyCached,
     async check() { await call('user/me'); },
-    async cached(hashes) {
+    async annotate(items) {
+      await subtitles.annotate(items.map(item => {
+        item.hash = item.infoHash.toLowerCase();
+        item.slot = item.file.index;
+        item.pick = files => matchingFile(files, item.file);
+        return item;
+      }));
+    },
+    async cached(hashes, items = []) {
       const list = hashes.filter(h => /^[a-f0-9]{40}$/i.test(h)).map(h => h.toLowerCase());
       const out = new Set();
       if (!list.length) return out;
       const { data } = await call('torrents/checkcached', { query: { hash: list.join(','), format: 'list' } });
       const put = x => {
         const h = typeof x === 'string' ? x : x?.hash;
-        if (/^[a-f0-9]{40}$/i.test(h || '')) out.add(h.toLowerCase());
+        if (!/^[a-f0-9]{40}$/i.test(h || '')) return;
+        out.add(h.toLowerCase());
+        if (Array.isArray(x.files)) {
+          for (const item of items.filter(i => i.infoHash.toLowerCase() === h.toLowerCase())) {
+            const match = matchingFile(x.files.filter(Boolean), item.file);
+            item.label = subtitleLabel(reportedTracks(match)) || item.label;
+          }
+        }
       };
       if (Array.isArray(data)) data.forEach(put);
-      else if (data && typeof data === 'object') Object.keys(data).forEach(put);
+      else if (data && typeof data === 'object') Object.entries(data).forEach(([hash, value]) => put({hash, files: value?.files}));
       return out;
     },
     // Resolve only the requested file to a safe URL or a private media handle.
@@ -136,9 +159,8 @@ export function createTorbox(env, request = fetch) {
         if (!(e instanceof LookupError) || e.message !== 'tb_pending') known.delete(hash);
         throw e;
       }
-      const candidates = t.files.filter(f => Number(f.size) === file.length);
-      const match = candidates.find(f => baseName(f.name) === baseName(file.name))
-        ?? (candidates.length === 1 ? candidates[0] : null);
+      subtitles.refresh();
+      const match = matchingFile(t.files, file);
       if (match?.id == null) throw new LookupError('tb_file_unmatched');
       // Request only the chosen file. Resolve the CDN target without automatic redirects.
       const query = { torrent_id: id, file_id: match.id, redirect: 'true', append_name: 'true' };

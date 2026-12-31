@@ -25,6 +25,12 @@ FileList redirects safe HTTPS links directly to the player. If a link contains t
 
 If Stremio keeps loading, return to the setup page and choose **Test FileList**. The authenticated result shows the last playback attempt from the past hour. A redirect means the addon issued a video link. A private video response means TorBox returned media headers to the Worker. It cannot confirm whether the player received the first frame. The Worker retains one timestamp and status code, overwritten by the next attempt. It keeps titles, private links, IP addresses and credentials out of this record.
 
+### Embedded subtitles
+
+Stream cards show embedded subtitle languages when identified, for example **Embedded subs 🇷🇴 RO · 🇬🇧 EN**. Romanian and English appear first. A missing label means the tracks could not be verified. **No embedded subs** means the file's track list was read and contained no subtitle tracks. Separate subtitle files, burned-in captions and audio languages are excluded.
+
+The addon uses explicit track metadata where available. On Cloudflare it can also check up to four matching videos from the first 100 items in your TorBox library per search. It reads at most four 64 KiB ranges per file for Matroska, WebM or MP4-family containers. The checks share a 2.4 second timeout and use TorBox and Cloudflare resources. Results are cached in memory by file or episode for up to six hours. These checks never submit torrents or contact a separate subtitle service. Reopen the title after a file becomes available in your account to refresh the list.
+
 ### Render backup
 
 The original Node entry point and Render configuration remain available. Host changes require a new private installation URL. Keep the Render URL somewhere private and switch back manually if needed. Use one installation at a time to avoid duplicate results. Switching hosts does not restore an exhausted Render quota.

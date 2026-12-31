@@ -1,9 +1,10 @@
+import { subtitleLabel } from './subtitles.mjs';
 import { codeOf, LookupError } from './filelist.js';
 
 const types = ['movie', 'series'];
 const prefixes = ['tt', 'fl:'];
 export const manifest = {
-  id: 'ro.filelist.personal', name: 'FileList', version: '1.3.2',
+  id: 'ro.filelist.personal', name: 'FileList', version: '1.4.0',
   description: 'Personal FileList.io search and torrent streams for movies and TV episodes.',
   types, idPrefixes: prefixes,
   resources: [
@@ -47,11 +48,14 @@ function rank(name, target) {
   return 0;
 }
 
-function pickFile(files, target, row) {
-  const videos = files.map((f, index) => ({...f, index}))
+function videosOf(files) {
+  return files.map((f, index) => ({...f, index}))
     .filter(f => /\.(mkv|mp4|avi|m4v|webm|mov|ts|m2ts|mpg|mpeg|wmv)$/i.test(f.name) &&
       !/(?:^|[ ._-])(?:sample|trailer)(?:[ ._-]|$)/i.test(f.name))
     .sort((a,b) => b.length - a.length);
+}
+
+function pickFile(videos, target, row) {
   if (!target) {
     // A FileList catalog card for a pack does not identify a specific episode.
     if (row.type === 'series' && videos.length > 1) return null;
@@ -87,13 +91,15 @@ function trackerFor(announce, allowHttp) {
 async function makeStream(client, row, target, allowHttp, viaTorbox) {
   try {
     const { infoHash, files, announce } = await client.metadata(row);
-    const file = pickFile(files, target, row);
+    const videos = videosOf(files);
+    const file = pickFile(videos, target, row);
     if (!file) return { error: target ? 'episode_unmatched' : 'no_video' };
-    if (viaTorbox) return { tb: { row, infoHash, file } };
+    const subs = videos.length === 1 ? subtitleLabel(row.tracks) : '';
+    if (viaTorbox) return { tb: { row, infoHash, file, label: subs } };
     const tracker = trackerFor(announce, allowHttp);
     if (!tracker) return { error: !allowHttp && trackerFor(announce, true) ? 'http_only' : 'no_tracker' };
     const quality = row.name.match(/(?:2160|1080|720|480)p|4K/i)?.[0];
-    const description = row.name + '\n' + label(row);
+    const description = (subs ? subs + '\n' : '') + row.name + '\n' + label(row);
     return { stream: {
       name: quality ? 'FileList\n' + quality : 'FileList',
       description, infoHash, fileIdx: file.index,
@@ -110,9 +116,9 @@ function matching(list, target) {
     .map(x => x.row);
 }
 
-function torboxStream({ row, file }, cached, base) {
+function torboxStream({ row, file, label: subs }, cached, base) {
   const quality = row.name.match(/(?:2160|1080|720|480)p|4K/i)?.[0];
-  const description = (cached ? '⚡ Cached on TorBox\n' : '☁ Will download on TorBox\n') + row.name + '\n' + label(row);
+  const description = (cached ? '⚡ Cached on TorBox\n' : '☁ Will download on TorBox\n') + (subs ? subs + '\n' : '') + row.name + '\n' + label(row);
   return {
     name: 'TorBox' + (cached ? ' ⚡' : '') + (quality ? '\n' + quality : ''),
     description,
@@ -204,7 +210,8 @@ export function createAddon(client, env, torbox) {
         if (viaTorbox) {
           const items = results.flatMap(r => r.tb ? [r.tb] : []);
           let cached = new Set();
-          try { cached = await torbox.cached(items.map(i => i.infoHash)); } catch (e) { errors.push(codeOf(e)); }
+          try { cached = await torbox.cached(items.map(i => i.infoHash), items); } catch (e) { errors.push(codeOf(e)); }
+          await torbox.annotate?.(items.filter(i => cached.has(i.infoHash.toLowerCase())));
           native = items.map(i => ({ cached: cached.has(i.infoHash.toLowerCase()), item: i }))
             .filter(x => x.cached || !torbox.onlyCached)
             .sort((a, b) => b.cached - a.cached)

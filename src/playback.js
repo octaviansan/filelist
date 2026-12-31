@@ -5,7 +5,7 @@ const redirects = new Set([301, 302, 303, 307, 308]);
 
 // Only TorBox's own private CDN links can use the Worker-only fallback.
 // The browser never supplies a URL. Check each hop before making a request.
-function inspect(raw, env, base) {
+export function inspect(raw, env, base) {
   let url;
   try { url = new URL(raw, base); } catch { throw new LookupError('tb_bad_link'); }
   const trusted = cdn.test(url.hostname) && !url.port && url.hostname !== 'api.torbox.app';
